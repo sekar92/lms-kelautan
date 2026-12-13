@@ -17,34 +17,102 @@ $activeTA = get_active_ta();
 $branding = get_branding();
 $isDosen = is_dosen();
 
-// Ambil Statistik & Data Kursus
+// Daftar Tahun Akademik untuk filter dashboard (Aktif di urutan teratas, lalu terbaru)
+$taList = $db->query("
+    SELECT id_ta, nama_ta, status
+    FROM tahun_akademik
+    ORDER BY CASE WHEN status = 'Aktif' THEN 0 ELSE 1 END, created_at DESC, id_ta DESC
+")->fetchAll();
+
+$taMap = [];
+foreach ($taList as $taRow) {
+    $taMap[$taRow['id_ta']] = $taRow;
+}
+
+$requestedTaId = trim((string)($_GET['ta'] ?? ''));
+if ($requestedTaId !== '' && isset($taMap[$requestedTaId])) {
+    $selectedTaId = $requestedTaId;
+} elseif ($activeTA && isset($taMap[$activeTA['id_ta']])) {
+    $selectedTaId = $activeTA['id_ta'];
+} elseif (!empty($taList)) {
+    $selectedTaId = $taList[0]['id_ta'];
+} else {
+    $selectedTaId = '';
+}
+$selectedTA = $selectedTaId !== '' ? ($taMap[$selectedTaId] ?? null) : null;
+$isViewingActiveTA = ($selectedTA && $selectedTA['status'] === 'Aktif');
+
+// Ambil Statistik & Data Kursus berdasarkan Tahun Akademik terpilih
 if ($isDosen) {
     if (is_dosen_admin()) {
-        // Statistik Dosen Admin (Seluruh Kampus)
-        $totalMK = (int)$db->query("SELECT COUNT(*) FROM mata_kuliah")->fetchColumn();
-        $totalMhs = (int)$db->query("SELECT COUNT(*) FROM users WHERE role = 'Mahasiswa'")->fetchColumn();
+        // Statistik Dosen Admin sesuai Tahun Akademik terpilih
         $totalTA = (int)$db->query("SELECT COUNT(*) FROM tahun_akademik")->fetchColumn();
-        $totalSubmissions = (int)$db->query("SELECT COUNT(*) FROM pengumpulan_tugas")->fetchColumn();
 
-        // Daftar Semua Mata Kuliah
-        $stmt = $db->query("
-            SELECT mk.*, ta.nama_ta, ta.status AS ta_status,
-                   u_koor.nama AS nama_koordinator,
-                   (SELECT COUNT(*) FROM enrollment WHERE id_mk = mk.id_mk) AS total_peserta,
-                   (SELECT COUNT(*) FROM konten_mingguan WHERE id_mk = mk.id_mk) AS total_konten
-            FROM mata_kuliah mk
-            LEFT JOIN users u_koor ON u_koor.id_user = (
-                SELECT id_user FROM dosen_mata_kuliah WHERE id_mk = mk.id_mk ORDER BY urutan ASC LIMIT 1
-            )
-            LEFT JOIN tahun_akademik ta ON mk.id_ta = ta.id_ta
-            ORDER BY mk.created_at DESC
-        ");
-        $courses = $stmt->fetchAll();
+        if ($selectedTaId !== '') {
+            $stmtTotalMK = $db->prepare("SELECT COUNT(*) FROM mata_kuliah WHERE id_ta = ?");
+            $stmtTotalMK->execute([$selectedTaId]);
+            $totalMK = (int)$stmtTotalMK->fetchColumn();
+
+            $stmtTotalMhs = $db->prepare("
+                SELECT COUNT(DISTINCT e.id_user)
+                FROM enrollment e
+                JOIN mata_kuliah mk ON e.id_mk = mk.id_mk
+                WHERE mk.id_ta = ?
+            ");
+            $stmtTotalMhs->execute([$selectedTaId]);
+            $totalMhs = (int)$stmtTotalMhs->fetchColumn();
+
+            $stmtTotalSub = $db->prepare("
+                SELECT COUNT(*)
+                FROM pengumpulan_tugas pt
+                JOIN konten_mingguan km ON pt.id_konten = km.id_konten
+                JOIN mata_kuliah mk ON km.id_mk = mk.id_mk
+                WHERE mk.id_ta = ?
+            ");
+            $stmtTotalSub->execute([$selectedTaId]);
+            $totalSubmissions = (int)$stmtTotalSub->fetchColumn();
+
+            $stmt = $db->prepare("
+                SELECT mk.*, ta.nama_ta, ta.status AS ta_status,
+                       u_koor.nama AS nama_koordinator,
+                       (SELECT COUNT(*) FROM enrollment WHERE id_mk = mk.id_mk) AS total_peserta,
+                       (SELECT COUNT(*) FROM konten_mingguan WHERE id_mk = mk.id_mk) AS total_konten
+                FROM mata_kuliah mk
+                LEFT JOIN users u_koor ON u_koor.id_user = (
+                    SELECT id_user FROM dosen_mata_kuliah WHERE id_mk = mk.id_mk ORDER BY urutan ASC LIMIT 1
+                )
+                LEFT JOIN tahun_akademik ta ON mk.id_ta = ta.id_ta
+                WHERE mk.id_ta = ?
+                ORDER BY mk.created_at DESC
+            ");
+            $stmt->execute([$selectedTaId]);
+            $courses = $stmt->fetchAll();
+        } else {
+            $totalMK = (int)$db->query("SELECT COUNT(*) FROM mata_kuliah")->fetchColumn();
+            $totalMhs = (int)$db->query("SELECT COUNT(*) FROM users WHERE role = 'Mahasiswa'")->fetchColumn();
+            $totalSubmissions = (int)$db->query("SELECT COUNT(*) FROM pengumpulan_tugas")->fetchColumn();
+
+            $stmt = $db->query("
+                SELECT mk.*, ta.nama_ta, ta.status AS ta_status,
+                       u_koor.nama AS nama_koordinator,
+                       (SELECT COUNT(*) FROM enrollment WHERE id_mk = mk.id_mk) AS total_peserta,
+                       (SELECT COUNT(*) FROM konten_mingguan WHERE id_mk = mk.id_mk) AS total_konten
+                FROM mata_kuliah mk
+                LEFT JOIN users u_koor ON u_koor.id_user = (
+                    SELECT id_user FROM dosen_mata_kuliah WHERE id_mk = mk.id_mk ORDER BY urutan ASC LIMIT 1
+                )
+                LEFT JOIN tahun_akademik ta ON mk.id_ta = ta.id_ta
+                ORDER BY mk.created_at DESC
+            ");
+            $courses = $stmt->fetchAll();
+        }
     } else {
-        // Statistik Dosen Biasa (Hanya Kelas yang Ditugaskan)
+        // Statistik Dosen Biasa (Hanya Kelas yang Ditugaskan pada TA terpilih)
         $dosenId = $currentUser['id_user'];
         $dosenNama = $currentUser['nama'];
         $dosenUser = $currentUser['username'];
+        $taFilterSql = $selectedTaId !== '' ? "mk.id_ta = ? AND " : "";
+        $taParams = $selectedTaId !== '' ? [$selectedTaId] : [];
 
         $stmt = $db->prepare("
             SELECT mk.*, ta.nama_ta, ta.status AS ta_status,
@@ -56,12 +124,14 @@ if ($isDosen) {
                 SELECT id_user FROM dosen_mata_kuliah WHERE id_mk = mk.id_mk ORDER BY urutan ASC LIMIT 1
             )
             LEFT JOIN tahun_akademik ta ON mk.id_ta = ta.id_ta
-            WHERE mk.id_dosen = ? 
-               OR EXISTS (SELECT 1 FROM dosen_mata_kuliah dmk WHERE dmk.id_mk = mk.id_mk AND dmk.id_user = ?)
-               OR (mk.id_dosen IS NULL AND (mk.dosen_pengampu = ? OR mk.dosen_pengampu = ?))
+            WHERE {$taFilterSql}(
+                mk.id_dosen = ? 
+                OR EXISTS (SELECT 1 FROM dosen_mata_kuliah dmk WHERE dmk.id_mk = mk.id_mk AND dmk.id_user = ?)
+                OR (mk.id_dosen IS NULL AND (mk.dosen_pengampu = ? OR mk.dosen_pengampu = ?))
+            )
             ORDER BY mk.created_at DESC
         ");
-        $stmt->execute([$dosenId, $dosenId, $dosenNama, $dosenUser]);
+        $stmt->execute(array_merge($taParams, [$dosenId, $dosenId, $dosenNama, $dosenUser]));
         $courses = $stmt->fetchAll();
 
         $totalMK = count($courses);
@@ -71,11 +141,13 @@ if ($isDosen) {
             SELECT COUNT(DISTINCT e.id_user) 
             FROM enrollment e
             JOIN mata_kuliah mk ON e.id_mk = mk.id_mk
-            WHERE mk.id_dosen = ? 
-               OR EXISTS (SELECT 1 FROM dosen_mata_kuliah dmk WHERE dmk.id_mk = mk.id_mk AND dmk.id_user = ?)
-               OR (mk.id_dosen IS NULL AND (mk.dosen_pengampu = ? OR mk.dosen_pengampu = ?))
+            WHERE {$taFilterSql}(
+                mk.id_dosen = ? 
+                OR EXISTS (SELECT 1 FROM dosen_mata_kuliah dmk WHERE dmk.id_mk = mk.id_mk AND dmk.id_user = ?)
+                OR (mk.id_dosen IS NULL AND (mk.dosen_pengampu = ? OR mk.dosen_pengampu = ?))
+            )
         ");
-        $stmtMhsCount->execute([$dosenId, $dosenId, $dosenNama, $dosenUser]);
+        $stmtMhsCount->execute(array_merge($taParams, [$dosenId, $dosenId, $dosenNama, $dosenUser]));
         $totalMhs = (int)$stmtMhsCount->fetchColumn();
 
         $stmtSubCount = $db->prepare("
@@ -83,16 +155,21 @@ if ($isDosen) {
             FROM pengumpulan_tugas pt
             JOIN konten_mingguan km ON pt.id_konten = km.id_konten
             JOIN mata_kuliah mk ON km.id_mk = mk.id_mk
-            WHERE mk.id_dosen = ? 
-               OR EXISTS (SELECT 1 FROM dosen_mata_kuliah dmk WHERE dmk.id_mk = mk.id_mk AND dmk.id_user = ?)
-               OR (mk.id_dosen IS NULL AND (mk.dosen_pengampu = ? OR mk.dosen_pengampu = ?))
+            WHERE {$taFilterSql}(
+                mk.id_dosen = ? 
+                OR EXISTS (SELECT 1 FROM dosen_mata_kuliah dmk WHERE dmk.id_mk = mk.id_mk AND dmk.id_user = ?)
+                OR (mk.id_dosen IS NULL AND (mk.dosen_pengampu = ? OR mk.dosen_pengampu = ?))
+            )
         ");
-        $stmtSubCount->execute([$dosenId, $dosenId, $dosenNama, $dosenUser]);
+        $stmtSubCount->execute(array_merge($taParams, [$dosenId, $dosenId, $dosenNama, $dosenUser]));
         $totalSubmissions = (int)$stmtSubCount->fetchColumn();
     }
 } else {
-    // Statistik & Data Mahasiswa
+    // Statistik & Data Mahasiswa sesuai Tahun Akademik terpilih
     $userId = $currentUser['id_user'];
+    $taFilterSql = $selectedTaId !== '' ? " AND mk.id_ta = ?" : "";
+    $taParams = $selectedTaId !== '' ? [$selectedTaId] : [];
+
     $stmt = $db->prepare("
         SELECT mk.*, ta.nama_ta, ta.status AS ta_status,
                u_koor.nama AS nama_koordinator,
@@ -107,10 +184,10 @@ if ($isDosen) {
             SELECT id_user FROM dosen_mata_kuliah WHERE id_mk = mk.id_mk ORDER BY urutan ASC LIMIT 1
         )
         LEFT JOIN tahun_akademik ta ON mk.id_ta = ta.id_ta
-        WHERE e.id_user = ?
+        WHERE e.id_user = ?{$taFilterSql}
         ORDER BY mk.created_at DESC
     ");
-    $stmt->execute([$userId, $userId]);
+    $stmt->execute(array_merge([$userId, $userId], $taParams));
     $courses = $stmt->fetchAll();
 
     $totalMK = count($courses);
@@ -127,6 +204,9 @@ $now = time();
 
 if (!$isDosen) {
     try {
+        $taDeadlineSql = $selectedTaId !== '' ? " AND mk.id_ta = ?" : "";
+        $taDeadlineParams = $selectedTaId !== '' ? [$selectedTaId] : [];
+
         $stmtUpcoming = $db->prepare("
             SELECT km.id_konten, km.id_mk, km.minggu_ke, km.tipe, km.judul, km.deadline,
                    mk.nama_mk, mk.kode_mk,
@@ -135,13 +215,13 @@ if (!$isDosen) {
             JOIN mata_kuliah mk ON km.id_mk = mk.id_mk
             JOIN enrollment e ON e.id_mk = mk.id_mk
             LEFT JOIN pengumpulan_tugas pt ON (pt.id_konten = km.id_konten AND pt.id_user = ?)
-            WHERE e.id_user = ?
+            WHERE e.id_user = ?{$taDeadlineSql}
               AND km.tipe IN ('Tugas', 'Kuis', 'Ujian')
               AND km.deadline IS NOT NULL 
               AND km.deadline != ''
             ORDER BY km.deadline ASC
         ");
-        $stmtUpcoming->execute([$userId, $userId]);
+        $stmtUpcoming->execute(array_merge([$userId, $userId], $taDeadlineParams));
         $allDeadlines = $stmtUpcoming->fetchAll();
 
         foreach ($allDeadlines as $dl) {
@@ -529,7 +609,7 @@ require_once __DIR__ . '/../includes/navbar.php';
 
     <!-- Course Section Header & Action Buttons -->
     <section class="space-y-5">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
             <div>
                 <h2 class="text-xl sm:text-2xl font-bold text-abyssal-900 font-heading">
                     <?= $isDosen ? 'Daftar Kelas Perkuliahan' : 'Mata Kuliah yang Anda Ikuti' ?>
@@ -539,8 +619,26 @@ require_once __DIR__ . '/../includes/navbar.php';
                 </p>
             </div>
 
-            <?php if (is_dosen_admin()): ?>
-                <div class="flex flex-wrap items-center gap-2.5">
+            <div class="flex flex-wrap items-center gap-2.5">
+                <!-- Dropdown Filter Tahun Akademik / Semester -->
+                <?php if (!empty($taList)): ?>
+                    <form method="GET" action="/dashboard" class="inline-flex items-center">
+                        <label for="filter-ta" class="sr-only">Pilih Tahun Akademik</label>
+                        <div class="relative flex items-center">
+                            <i data-lucide="calendar" class="w-4 h-4 text-maritime-700 absolute left-3 pointer-events-none"></i>
+                            <select id="filter-ta" name="ta" onchange="this.form.submit()"
+                                    class="pl-9 pr-8 py-2.5 text-sm font-semibold rounded-xl bg-white border border-slate-300 text-slate-700 hover:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500 shadow-xs transition cursor-pointer">
+                                <?php foreach ($taList as $taItem): ?>
+                                    <option value="<?= htmlspecialchars($taItem['id_ta']) ?>" <?= ($taItem['id_ta'] === $selectedTaId) ? 'selected' : '' ?>>
+                                        <?= htmlspecialchars($taItem['nama_ta']) ?><?= $taItem['status'] === 'Aktif' ? ' (Aktif)' : ' (Arsip)' ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                    </form>
+                <?php endif; ?>
+
+                <?php if (is_dosen_admin()): ?>
                     <a href="/mata-kuliah" 
                        class="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-maritime-700 hover:bg-maritime-800 shadow transition">
                         <i data-lucide="plus" class="w-4 h-4"></i>
@@ -551,16 +649,31 @@ require_once __DIR__ . '/../includes/navbar.php';
                         <i data-lucide="user-plus" class="w-4 h-4 text-cyan-600"></i>
                         <span>Impor Mahasiswa</span>
                     </a>
-                </div>
-            <?php elseif (is_dosen_biasa()): ?>
-                <div class="flex items-center">
-                    <span class="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-cyan-50 text-cyan-800 border border-cyan-200">
+                <?php elseif (is_dosen_biasa()): ?>
+                    <span class="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-cyan-50 text-cyan-800 border border-cyan-200">
                         <i data-lucide="shield-check" class="w-4 h-4 text-cyan-600"></i>
                         <span>Mata Kuliah Ditugaskan Dosen Admin</span>
                     </span>
-                </div>
-            <?php endif; ?>
+                <?php endif; ?>
+            </div>
         </div>
+
+        <?php if ($selectedTA && !$isViewingActiveTA): ?>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm">
+                <div class="flex items-center space-x-2">
+                    <i data-lucide="archive" class="w-4 h-4 text-amber-600 shrink-0"></i>
+                    <span>
+                        Anda sedang melihat arsip mata kuliah pada Tahun Akademik <strong><?= htmlspecialchars($selectedTA['nama_ta']) ?></strong>.
+                    </span>
+                </div>
+                <?php if ($activeTA): ?>
+                    <a href="/dashboard" class="inline-flex items-center space-x-1 font-bold text-maritime-700 hover:text-maritime-900 underline shrink-0">
+                        <span>Kembali ke Semester Aktif (<?= htmlspecialchars($activeTA['nama_ta']) ?>)</span>
+                        <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                    </a>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
 
         <!-- Course Cards Grid -->
         <?php if (empty($courses)): ?>
@@ -571,12 +684,12 @@ require_once __DIR__ . '/../includes/navbar.php';
                 <h3 class="text-lg font-bold text-slate-800 font-heading">Belum Ada Mata Kuliah</h3>
                 <p class="text-sm text-slate-500 max-w-md mx-auto mt-1">
                     <?php if ($isDosen): ?>
-                        Anda belum menambahkan mata kuliah untuk periode ini. Silakan buat mata kuliah baru untuk memulai.
+                        Belum ada mata kuliah pada Tahun Akademik <?= $selectedTA ? htmlspecialchars($selectedTA['nama_ta']) : 'ini' ?>.
                     <?php else: ?>
-                        Anda belum terdaftar dalam mata kuliah apapun. Silakan hubungi dosen pengampu atau admin program studi.
+                        Anda belum terdaftar dalam mata kuliah apapun pada Tahun Akademik <?= $selectedTA ? htmlspecialchars($selectedTA['nama_ta']) : 'ini' ?>.
                     <?php endif; ?>
                 </p>
-                <?php if ($isDosen): ?>
+                <?php if (is_dosen_admin()): ?>
                     <a href="/mata-kuliah" class="mt-4 inline-flex items-center space-x-2 px-4 py-2 rounded-xl text-sm font-semibold text-white bg-maritime-700 hover:bg-maritime-800">
                         <i data-lucide="plus" class="w-4 h-4"></i>
                         <span>Buat Mata Kuliah Baru</span>

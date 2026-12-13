@@ -529,6 +529,35 @@ assert_test("v3.6.4: Token persisten berhasil disimpan di tabel users",
 
 assert_test("v3.6.4: Berkas public_html/heartbeat.php tersedia", file_exists(dirname(__DIR__) . '/public_html/heartbeat.php'));
 
+// =========================================================
+// PENGUJIAN FILTER TAHUN AKADEMIK DI DASHBOARD (v3.6.5)
+// =========================================================
+$activeTaTest = get_active_ta();
+assert_test("v3.6.5: Tahun Akademik aktif tersedia untuk filter default dashboard", !empty($activeTaTest['id_ta']));
+
+$idTaArsip = generate_id('TA', 'tahun_akademik', 'id_ta');
+$db->prepare("INSERT INTO tahun_akademik (id_ta, nama_ta, status) VALUES (?, '2024/2025 Genap Test', 'Tidak Aktif')")
+   ->execute([$idTaArsip]);
+$idMkArsip = generate_id('MK', 'mata_kuliah', 'id_mk');
+$db->prepare("INSERT INTO mata_kuliah (id_mk, nama_mk, kode_mk, sks, semester, id_ta, dosen_pengampu, id_dosen) VALUES (?, 'Oseanografi Arsip Test', 'TKL-ARSIP', 2, 2, ?, 'Administrator', 'USR-00001')")
+   ->execute([$idMkArsip, $idTaArsip]);
+
+$stmtActiveOnly = $db->prepare("SELECT id_mk FROM mata_kuliah WHERE id_ta = ?");
+$stmtActiveOnly->execute([$activeTaTest['id_ta']]);
+$activeMkIds = $stmtActiveOnly->fetchAll(PDO::FETCH_COLUMN);
+
+$stmtArsipOnly = $db->prepare("SELECT id_mk FROM mata_kuliah WHERE id_ta = ?");
+$stmtArsipOnly->execute([$idTaArsip]);
+$arsipMkIds = $stmtArsipOnly->fetchAll(PDO::FETCH_COLUMN);
+
+assert_test("v3.6.5: Filter TA Aktif tidak mencampur MK semester arsip", !in_array($idMkArsip, $activeMkIds, true));
+assert_test("v3.6.5: Filter TA Arsip menampilkan MK semester sebelumnya", in_array($idMkArsip, $arsipMkIds, true));
+
+$dashboardSrc = file_get_contents(dirname(__DIR__) . '/public_html/dashboard.php');
+assert_test("v3.6.5: Dropdown filter dashboard tidak menyertakan opsi 'Semua Semester'",
+    str_contains($dashboardSrc, 'id="filter-ta"') && !str_contains($dashboardSrc, 'Semua Semester')
+);
+
 // Kembalikan session ke admin
 unset($_SESSION['impersonator']);
 $_SESSION['user_id'] = 'USR-00001';
