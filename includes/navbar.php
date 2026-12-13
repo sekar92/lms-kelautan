@@ -291,7 +291,7 @@ function nav_active(string $target, string $current): string {
 
         <!-- Sidebar Footer Version -->
         <div class="p-4 border-t border-slate-800 text-[11px] text-slate-500 text-center">
-            <span class="font-semibold text-slate-400">LMS v3.3</span> • Kelautan.ID
+            <span class="font-semibold text-slate-400">LMS v3.6.5</span> • Kelautan.ID
         </div>
     </aside>
 
@@ -401,7 +401,7 @@ function nav_active(string $target, string $current): string {
         </nav>
 
         <div class="p-4 border-t border-slate-800 text-[11px] text-slate-500 text-center">
-            <span class="font-semibold text-slate-400">LMS v3.3</span> • Kelautan.ID
+            <span class="font-semibold text-slate-400">LMS v3.6.5</span> • Kelautan.ID
         </div>
     </aside>
 

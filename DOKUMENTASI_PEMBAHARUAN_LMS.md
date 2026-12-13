@@ -6,13 +6,17 @@
 * **Infrastruktur**: Ubuntu Server 22.04 LTS, Apache2 (Event MPM), PHP 8.4-FPM, MariaDB InnoDB (VPS Dedicated)
 * **Arsitektur**: Server-Side Rendered (SSR) / Multi-Page Application (MPA) dengan Pola Post/Redirect/Get (PRG), Native PHP Sessions, Tailwind CSS, Lucide Icons, dan Vanilla JS
 * **Inisiator & Pengembang**: Budhi Agung Prasetyo, S.Pi., M.Si.
-* **Versi Terkini**: **v3.6.2 (Bank Soal, Kuis Interaktif, Timer & External Quiz Handling - Production Ready)**
+* **Versi Terkini**: **v3.6.5 (Filter Tahun Akademik Aktif Dashboard, Persistensi Sesi 30 Hari & Heartbeat Kuis, Integrasi Rekap Kuis LMS - Production Ready)**
 
 ---
 
 ## DAFTAR ISI RIWAYAT VERSI
 1. [Ringkasan Riwayat Versi (Milestone)](#1-ringkasan-riwayat-versi-milestone)
-2. [Detail Fitur Versi Terbaru: Versi 3.6](#2-detail-fitur-versi-terbaru-versi-36)
+2. [Detail Fitur Versi Terbaru: Versi 3.6.3 – 3.6.5](#2-detail-fitur-versi-terbaru-versi-363--365)
+   - [2.1 Versi 3.6.5: Filter Tahun Akademik Aktif di Dashboard & Arsip Semester](#21-versi-365-filter-tahun-akademik-aktif-di-dashboard--arsip-semester)
+   - [2.2 Versi 3.6.4: Persistensi Sesi Remember-Me 30 Hari & Keep-Alive Heartbeat Kuis](#22-versi-364-persistensi-sesi-remember-me-30-hari--keep-alive-heartbeat-kuis)
+   - [2.3 Versi 3.6.3: Integrasi Rekap Nilai Kuis LMS & Perbaikan Modal Ruang Kelas](#23-versi-363-integrasi-rekap-nilai-kuis-lms--perbaikan-modal-ruang-kelas)
+3. [Detail Fitur Versi 3.6 – 3.6.2](#3-detail-fitur-versi-36--362)
    - [2.1 Bank Soal Perkuliahan (PG, Benar/Salah, Isian Singkat, Essay)](#21-bank-soal-perkuliahan-pg-benarsalah-isian-singkat-essay)
    - [2.2 Kelola Rangkaian Soal Kuis Mingguan](#22-kelola-rangkaian-soal-kuis-mingguan)
    - [2.3 Pengerjaan Kuis Interaktif Mahasiswa dengan Timer Hitung Mundur](#23-pengerjaan-kuis-interaktif-mahasiswa-dengan-timer-hitung-mundur)
@@ -71,15 +75,64 @@
        │
        ▼
 [   v3.6   ]  Sistem Bank Soal Terpadu (/bank-soal) dengan 4 Tipe Soal (Pilihan Ganda,
-(TERKINI)     Benar/Salah, Isian Singkat, Essay), Rangkaian Soal Kuis Mingguan (/kuis/kelola/{id}),
+              Benar/Salah, Isian Singkat, Essay), Rangkaian Soal Kuis Mingguan (/kuis/kelola/{id}),
               Pengerjaan Kuis Interaktif Mahasiswa (/kuis/kerjakan/{id}) Berbasis Timer Countdown,
               Mesin Auto-Grading Instan, Lembar Koreksi Essay Dosen (/kuis/nilai/{id}),
-              serta Sinkronisasi Otomatis ke Transkrip Rekap Nilai & Ekspor CSV/Excel.
+              Pengaturan Durasi Timer, dan Penanganan Cerdas Kuis Tautan Eksternal.
+       │
+       ▼
+[ v3.6.3  ]  Integrasi Kuis Internal LMS ke Rekap Nilai (Eksklusi Kuis Tautan Eksternal)
+              serta Perbaikan Syntax JavaScript Popup Tambah Konten Pembelajaran.
+       │
+       ▼
+[ v3.6.4  ]  Perbaikan Persistensi Sesi "Ingat Saya" 30 Hari (Dedicated Session Storage
+              & Database Remember Token), Toleransi Idle 4 Jam, Proteksi Sesi Kuis Aktif,
+              dan Background Keep-Alive Heartbeat (/heartbeat.php).
+       │
+       ▼
+[ v3.6.5  ]  Filter Mata Kuliah Dashboard Berdasarkan Tahun Akademik Aktif dengan Dropdown
+(TERKINI)     Arsip Semester Sebelumnya (Tanpa Opsi "Semua Semester"), Pembaruan Versi UI
+              di Sidebar (LMS v3.6.5), serta Standar Desain Kelautan.ID (layout_kelautanid_skills.md).
 ```
 
 ---
 
-## 2. DETAIL FITUR VERSI TERBARU: VERSI 3.6
+## 2. DETAIL FITUR VERSI TERBARU: VERSI 3.6.3 – 3.6.5
+
+### 2.1 Versi 3.6.5: Filter Tahun Akademik Aktif di Dashboard & Arsip Semester
+1. **Penyaringan Otomatis Semester Berjalan (`public_html/dashboard.php`)**:
+   - Dashboard **Dosen Admin**, **Dosen**, dan **Mahasiswa** secara *default* hanya menampilkan mata kuliah pada **Tahun Akademik berstatus `'Aktif'`**.
+   - Kartu statistik cepat (**Mata Kuliah**, **Mahasiswa / Beban SKS**, **Tugas Masuk / Terkumpul**) serta **Pengingat Tenggat Waktu Mahasiswa** (`$pendingDeadlines`) otomatis mengikuti Tahun Akademik yang dipilih sehingga beban SKS maupun tugas semester sebelumnya tidak tercampur.
+2. **Dropdown Pemilih Arsip Semester (`#filter-ta`)**:
+   - Tersedia dropdown di header bagian daftar mata kuliah dengan penanda `(Aktif)` dan `(Arsip)` untuk membuka kembali mata kuliah pada semester-semester sebelumnya.
+   - Opsi **"Semua Semester"** sengaja ditiadakan agar dosen dan mahasiswa tetap fokus pada mata kuliah yang sedang berjalan.
+   - Dilengkapi banner penanda arsip dan tautan cepat **"Kembali ke Semester Aktif"** saat melihat semester lalu.
+3. **Pembaruan Versi Antarmuka & Standar Desain Kelautan.ID**:
+   - Pembaruan label versi pada footer sidebar desktop dan mobile drawer di `includes/navbar.php` menjadi **LMS v3.6.5**.
+   - Penambahan dokumen `layout_kelautanid_skills.md` sebagai acuan standar desain antarmuka, palet warna, tipografi, dan komponen UI ekosistem Kelautan.ID.
+
+### 2.2 Versi 3.6.4: Persistensi Sesi Remember-Me 30 Hari & Keep-Alive Heartbeat Kuis
+1. **Isolasi Penyimpanan Sesi Mandiri (`storage/sessions`)**:
+   - Mengarahkan `session_save_path()` ke direktori internal `storage/sessions` dengan `session.gc_maxlifetime` sebesar **30 hari** (`2.592.000` detik), sehingga berkas sesi tidak terhapus oleh cron pembersih bawaan OS (`/usr/lib/php/sessionclean` yang default-nya 24 menit).
+2. **Database Persistent Token (`remember_token` & Cookie `lms_remember`)**:
+   - Menambahkan kolom `remember_token` (SHA-256 hash) dan `remember_expires` pada tabel `users` (migrasi otomatis untuk SQLite & MariaDB di `config/database.php`).
+   - Saat pengguna mencentang **"Ingat saya di perangkat ini"** di `/login`, sistem menyimpan token persisten dan menerbitkan cookie `HttpOnly` `lms_remember` berdurasi 30 hari.
+   - Jika berkas sesi PHP hilang/kedaluwarsa, `includes/auth_check.php` melakukan *silent auto-restore* sesi dari token yang valid, dan `/logout` membersihkan token di database serta cookie.
+3. **Proteksi Sesi Kuis & Heartbeat Keep-Alive (`public_html/heartbeat.php`)**:
+   - Toleransi *idle timeout* sesi non-remember-me dinaikkan dari 30 menit menjadi **4 jam** (`14.400` detik).
+   - Pengguna yang sedang mengerjakan kuis (`$_SESSION['active_quiz_id']`) dibebaskan dari pemutusan sesi akibat *idle*.
+   - Halaman pengerjaan kuis (`/kuis/kerjakan/{id}`) mengirim sinyal *keep-alive* ke `/heartbeat.php` setiap 2 menit di latar belakang agar mahasiswa tidak pernah ter-logout saat mengerjakan kuis berdurasi panjang (60–120 menit).
+
+### 2.3 Versi 3.6.3: Integrasi Rekap Nilai Kuis LMS & Perbaikan Modal Ruang Kelas
+1. **Penyatuan Kuis LMS ke Rekap Nilai (`public_html/rekap-nilai.php` & `public_html/ruang-kelas.php`)**:
+   - Nilai kuis yang dikerjakan langsung melalui sistem Bank Soal LMS otomatis masuk ke dalam daftar **Rekap Nilai Tugas & Kuis** serta ekspor CSV/Excel.
+   - Kuis yang menggunakan tautan eksternal (`url_embed`) tetap dikecualikan dari matriks Rekap Nilai.
+2. **Perbaikan Popup Tambah Konten Pembelajaran (`public_html/ruang-kelas.php`)**:
+   - Menghapus kurung kurawal penutup berlebih pada fungsi JavaScript `updateEditModalFields()` yang sebelumnya menyebabkan error sintaks dan menghalangi munculnya modal tambah konten.
+
+---
+
+## 3. DETAIL FITUR VERSI 3.6 – 3.6.2
 
 ### 2.1 Bank Soal Perkuliahan (`/bank-soal`)
 1. **Master Repositori Butir Soal Terpusat**:
@@ -327,4 +380,6 @@
 | **Format Tugas Mahasiswa** | PDF Saja | PDF Saja | PDF, PPT, DOC, XLS + Link | PDF, PPT, DOC, XLS + Link | PDF, PPT, DOC, XLS + Link | **PDF, PPT, DOC, XLS + Link** |
 | **Fitur Login-As (Simulasi)** | Tidak Ada | Tidak Ada | Dosen & Mhs + Bilah Revert | Dosen & Mhs + Bilah Revert | Dosen & Mhs + Bilah Revert | **Dosen & Mhs + Bilah Revert** |
 | **Log Aktivitas & Audit Trail** | Tidak Ada | Tidak Ada | Audit Trail & Ekspor CSV | Audit Trail & Ekspor CSV | Audit Trail & Ekspor CSV | **Audit Trail Lengkap & Ekspor CSV** |
-| **Pengingat Deadline** | Tidak Ada | Tidak Ada | Countdown Badge & Alert | Countdown Badge & Alert | Countdown Badge & Alert | **Countdown Badge, Alert & Timer Kuis** |
+| **Pengingat Deadline** | Tidak Ada | Tidak Ada | Countdown Badge & Alert | Countdown Badge & Alert | Countdown Badge & Alert | **Countdown Badge, Alert, Timer & Filter TA** |
+| **Manajemen Sesi & Remember-Me** | GAS Session | PHP Session | Cookie 30 Hari | Cookie 30 Hari | Cookie 30 Hari | **DB Token 30 Hari + Heartbeat Kuis** |
+| **Filter Dashboard Semester** | Semua MK | Semua MK | Semua MK | Semua MK | Semua MK | **Default TA Aktif + Dropdown Arsip** |
